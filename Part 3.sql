@@ -1,0 +1,469 @@
+﻿/* 1. Tạo procedure để truy vấn thông tin toàn bộ dữ liệu sao kê bảo lãnh theo 1 ngày dữ liệu */
+
+CREATE OR ALTER PROCEDURE sp_data_SaoKeBaoLanh @DATE VARCHAR(8)
+
+AS
+BEGIN
+	SELECT * 
+	FROM [BTVN].[DBO].[SAOKEBAOLANH_201709]
+	WHERE NGAY_DU_LIEU = @DATE
+END
+
+
+--EXEC sp_data_SaoKeBaoLanh '20170929'
+
+/* 2. Tạo procedure tính tổng số tiền gửi nguyên tệ theo mã phòng giao dịch */
+
+CREATE OR ALTER PROCEDURE sp_data_TongTienTheoPGD @DATE VARCHAR(8)
+
+AS
+
+BEGIN
+	WITH TBL_1 AS
+			(SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170926]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170927]
+			UNION ALL 
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170928]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170929])
+	SELECT MA_PGD, SUM(SO_TIEN_NGUYEN_TE) SO_TIEN_NGUYEN_TE
+	FROM  TBL_1
+	WHERE NGAY_DU_LIEU = @DATE
+	GROUP BY MA_PGD
+	ORDER BY SO_TIEN_NGUYEN_TE DESC
+END
+
+
+
+/* 3. Tạo procedure tính số dư tiền gửi tiết kiệm theo từng kỳ hạn và tỷ trọng của từng kỳ hạn trên tổng số dư tiền gửi theo 1 ngày dữ liệu */
+
+CREATE OR ALTER PROCEDURE sp_data_TongTienGuiTheoKyHan @DATE VARCHAR(8)
+
+AS
+BEGIN
+
+	WITH TBL_1 AS
+			(SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170926]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170927]
+			UNION ALL 
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170928]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170929]) 
+		,TBL_2 AS
+		(SELECT	A.*
+				,CASE WHEN A.LOAI_TIEN = 'VND' THEN 1 ELSE B.TY_GIA END TY_GIA
+				,CASE WHEN A.LOAI_TIEN = 'VND' THEN A.SO_TIEN_NGUYEN_TE ELSE A.SO_TIEN_NGUYEN_TE * B.TY_GIA END SO_TIEN_QUY_DOI
+		FROM TBL_1 A
+		LEFT JOIN [BTVN].[DBO].[TY_GIA] B ON CONVERT(VARCHAR(8),A.NGAY_DU_LIEU,112) = B.NGAY_DU_LIEU AND A.LOAI_TIEN = B.LOAI_TIEN
+		WHERE A.NGAY_DU_LIEU = @DATE)
+
+	SELECT	KY_HAN
+			,SUM(SO_TIEN_QUY_DOI) SO_TIEN_QUY_DOI
+			,SUM(SUM(SO_TIEN_QUY_DOI)) OVER () TONG_SO_TIEN_HUY_DONG
+			,SUM(SO_TIEN_QUY_DOI) / SUM(SUM(SO_TIEN_QUY_DOI)) OVER () *100 AS TY_TRONG
+	FROM TBL_2
+	GROUP BY KY_HAN
+
+END
+
+/* 4. Tạo procedure lấy thông tin các hợp đồng tiền gửi tất toán trong ngày*/
+
+
+	WITH TBL_1 AS
+			(SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170926]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170927]
+			UNION ALL 
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170928]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170929]) 
+
+	SELECT MA_TK, COUNT(*) FROM TBL_1
+	GROUP BY MA_TK
+	HAVING COUNT(*) >  1
+
+------Câu này ko làm đc vì Ma_tk theo các ngày ko trùng lặp nhau
+
+
+
+
+
+/*4. Tạo procedure lấy top 5% khách hàng có số dư tiền gửi huy động lớn nhất theo từng ngày và xác định thông tin của khách hàng, chi nhánh và vùng quản lý của khách hàng */
+
+CREATE OR ALTER PROCEDURE sp_data_TopKHTienGuiHuyDong @DATE VARCHAR(10) 
+
+AS
+
+BEGIN
+
+	WITH TBL_1 AS
+			(SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170926]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170927]
+			UNION ALL 
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170928]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170929]) 
+		,TBL_2 AS
+			(SELECT	A.*
+					,CASE WHEN A.LOAI_TIEN = N'VND' THEN 1 ELSE B.TY_GIA END TY_GIA
+					,CASE WHEN A.LOAI_TIEN = N'VND' THEN A.SO_TIEN_NGUYEN_TE ELSE A.SO_TIEN_NGUYEN_TE * B.TY_GIA END SO_TIEN_QUY_DOI
+			FROM TBL_1 A
+			LEFT JOIN [BTVN].[DBO].[TY_GIA] B ON CONVERT(VARCHAR(8),A.NGAY_DU_LIEU,112) = B.NGAY_DU_LIEU AND A.LOAI_TIEN = B.LOAI_TIEN
+			WHERE A.NGAY_DU_LIEU = @DATE)
+		,TBL_3 AS
+			(SELECT MA_KH
+					,SUM(SO_TIEN_QUY_DOI) SO_TIEN_QUY_DOI
+			FROM TBL_2
+			GROUP BY MA_KH)
+		,TBL_4 AS
+		(SELECT	MA_KH
+				,SO_TIEN_QUY_DOI
+				,SUM(SO_TIEN_QUY_DOI) OVER (ORDER BY SO_TIEN_QUY_DOI DESC) AS SO_TIEN_QUY_DOI_LK
+				,SUM(SO_TIEN_QUY_DOI) OVER() AS TONG_SO_TIEN_HUY_DONG
+				,100 * SUM(SO_TIEN_QUY_DOI) OVER (ORDER BY SO_TIEN_QUY_DOI DESC) / SUM(SO_TIEN_QUY_DOI) OVER() TI_LE_LK
+		FROM TBL_3)
+
+SELECT	A.*
+		,B.TEN_KH
+		,B.NGAY_MO_MA_KH
+		,B.MA_LOAI_KH
+		,B.MA_PGD
+		,C.TEN_CN_C1
+		,C.MA_CN_C1
+		,C.VUNG
+		,C.MIEN
+FROM TBL_4 A
+LEFT JOIN [BTVN].[DBO].[KhachHang] B ON A.MA_KH = B.MA_KH
+LEFT JOIN [BTVN].[DBO].[ChiNhanh] C ON B.MA_PGD = C.MA_PGD
+WHERE A.TI_LE_LK < 5.00
+
+
+END
+
+
+/* 5. Tạo procedure lấy top X% ( X là số bất kỳ) khách hàng có số dư tiền gửi huy động lớn nhất theo từng ngày và xác định thông tin của khách hàng, chi nhánh và vùng quản lý của khách hàng */
+
+
+
+CREATE OR ALTER PROCEDURE sp_data_TopKHTienGuiHuyDongLonNhat @DATE VARCHAR(10) , @TY_LE DECIMAL(5,2)
+
+AS
+
+BEGIN
+
+	WITH TBL_1 AS
+			(SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170926]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170927]
+			UNION ALL 
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170928]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170929]) 
+		,TBL_2 AS
+			(SELECT	A.*
+					,CASE WHEN A.LOAI_TIEN = N'VND' THEN 1 ELSE B.TY_GIA END TY_GIA
+					,CASE WHEN A.LOAI_TIEN = N'VND' THEN A.SO_TIEN_NGUYEN_TE ELSE A.SO_TIEN_NGUYEN_TE * B.TY_GIA END SO_TIEN_QUY_DOI
+			FROM TBL_1 A
+			LEFT JOIN [BTVN].[DBO].[TY_GIA] B ON CONVERT(VARCHAR(8),A.NGAY_DU_LIEU,112) = B.NGAY_DU_LIEU AND A.LOAI_TIEN = B.LOAI_TIEN
+			WHERE A.NGAY_DU_LIEU = @DATE)
+		,TBL_3 AS
+			(SELECT MA_KH
+					,SUM(SO_TIEN_QUY_DOI) SO_TIEN_QUY_DOI
+			FROM TBL_2
+			GROUP BY MA_KH)
+		,TBL_4 AS
+		(SELECT	MA_KH
+				,SO_TIEN_QUY_DOI
+				,SUM(SO_TIEN_QUY_DOI) OVER (ORDER BY SO_TIEN_QUY_DOI DESC) AS SO_TIEN_QUY_DOI_LK
+				,SUM(SO_TIEN_QUY_DOI) OVER() AS TONG_SO_TIEN_HUY_DONG
+				,100 * SUM(SO_TIEN_QUY_DOI) OVER (ORDER BY SO_TIEN_QUY_DOI DESC) / SUM(SO_TIEN_QUY_DOI) OVER() TI_LE_LK
+		FROM TBL_3)
+
+SELECT	A.*
+		,B.TEN_KH
+		,B.NGAY_MO_MA_KH
+		,B.MA_LOAI_KH
+		,B.MA_PGD
+		,C.TEN_CN_C1
+		,C.MA_CN_C1
+		,C.VUNG
+		,C.MIEN
+FROM TBL_4 A
+LEFT JOIN [BTVN].[DBO].[KhachHang] B ON A.MA_KH = B.MA_KH
+LEFT JOIN [BTVN].[DBO].[ChiNhanh] C ON B.MA_PGD = C.MA_PGD
+WHERE A.TI_LE_LK < @TY_LE
+
+
+END
+
+
+------EXEC sp_data_TopKHTienGuiHuyDongLonNhat '20170929' ,'1.00'
+
+
+/* 6. Tạo procedure lấy thông tin hợp đồng tiền gửi tiết kiệm có mã phòng giao dịch (MA_PGD) hạch toán theo tài khoản khác với mã phòng giao dịch (MA_PGD)  quản lý khách hàng (BOOK_SP khác với BOOK_CIF)
+=> Đây là những trường hợp khách hàng được quản lý bởi 1 chi nhánh nhưng mở hợp đồng tiền gửi tại chi nhánh khác ---- bán chéo sản phẩm */
+
+CREATE OR ALTER PROCEDURE sp_data_HopDongTGKhaiThacCheo @DATE VARCHAR(8)
+
+AS
+
+BEGIN
+
+	WITH TBL_1 AS
+			(SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170926]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170927]
+			UNION ALL 
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170928]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170929]) 
+
+	SELECT	A.MA_PGD AS BOOK_SP
+			,A.MA_TK
+			,A.MA_KH
+			,A.SO_TIEN_NGUYEN_TE
+			,B.MA_PGD AS BOOK_CIF
+	FROM TBL_1 A
+	LEFT JOIN [BTVN].[DBO].[KhachHang] B ON A.MA_KH = B.MA_KH
+	WHERE 1=1
+	AND A.NGAY_DU_LIEU = @DATE
+	AND A.MA_PGD <> B.MA_PGD
+
+END
+
+
+
+/* 7. Tạo procedure để lấy thông tin tiền gửi tiết kiệm tại ngày báo cáo cụ thể (thông tin tiền gửi tiết kiệm bao gồm tỷ giá, thông tin chi nhánh quản lý khách hàng, và thông tin chi tiết về khách hàng */
+
+CREATE OR ALTER PROCEDURE sp_data_SaoKeTGTK @DATE VARCHAR(8)
+
+AS
+
+;WITH TBL_1 AS
+		(SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170926]
+		UNION ALL
+		SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170927]
+		UNION ALL 
+		SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170928]
+		UNION ALL
+		SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170929])
+SELECT	A.*
+		,CASE WHEN A.LOAI_TIEN = 'VND' THEN 1 ELSE B.TY_GIA END TY_GIA
+		,CASE WHEN A.LOAI_TIEN = 'VND' THEN A.SO_TIEN_NGUYEN_TE ELSE A.SO_TIEN_NGUYEN_TE * B.TY_GIA END SO_TIEN_QUY_DOI
+		,C.TEN_PGD
+		,C.MA_CN_C1
+		,C.TEN_CN_C1
+		,C.VUNG
+		,C.MIEN
+		,D.MA_LOAI_KH
+		,D.TEN_KH
+		,D.NGAY_MO_MA_KH
+FROM TBL_1 A
+LEFT JOIN [BTVN].[DBO].[TY_GIA] B ON CONVERT(VARCHAR(8),A.NGAY_DU_LIEU,112) = B.NGAY_DU_LIEU AND A.LOAI_TIEN = B.LOAI_TIEN
+LEFT JOIN [BTVN].[dbo].[ChiNhanh] C ON A.MA_PGD = C.MA_PGD
+LEFT JOIN [BTVN].[DBO].[KhachHang] D ON A.MA_KH = D.MA_KH
+WHERE A.NGAY_DU_LIEU = @DATE
+
+
+
+/* 8. Viết procedure để so sánh tiền gửi của khách hàng cụ thể qua 2 ngày */
+
+CREATE OR ALTER PROCEDURE sp_data_SoSanhTGKH @DATE1 VARCHAR(8), @DATE2 VARCHAR(8), @MA_KH NVARCHAR(255)
+
+AS
+
+BEGIN
+
+	WITH TBL_1 AS
+			(SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170926]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170927]
+			UNION ALL 
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170928]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170929]) 
+		,TBL_2 AS
+			(SELECT	A.*
+					,CASE WHEN A.LOAI_TIEN = N'VND' THEN 1 ELSE B.TY_GIA END TY_GIA
+					,CASE WHEN A.LOAI_TIEN = N'VND' THEN A.SO_TIEN_NGUYEN_TE ELSE A.SO_TIEN_NGUYEN_TE * B.TY_GIA END SO_TIEN_QUY_DOI
+			FROM TBL_1 A
+			LEFT JOIN [BTVN].[DBO].[TY_GIA] B ON CONVERT(VARCHAR(8),A.NGAY_DU_LIEU,112) = B.NGAY_DU_LIEU AND A.LOAI_TIEN = B.LOAI_TIEN)
+
+		SELECT @DATE1 AS NGAY_DU_LIEU, SUM(SO_TIEN_QUY_DOI) SO_TIEN_QUY_DOI
+		FROM TBL_2
+		WHERE 1=1
+		AND NGAY_DU_LIEU = @DATE1
+		AND MA_KH = @MA_KH
+
+		UNION ALL
+
+		SELECT @DATE2 AS NGAY_DU_LIEU, SUM(SO_TIEN_QUY_DOI) SO_TIEN_QUY_DOI
+		FROM TBL_2
+		WHERE 1=1
+		AND NGAY_DU_LIEU = @DATE2
+		AND MA_KH = @MA_KH
+		
+END
+
+
+----EXEC sp_data_SoSanhTGKH '20170926','20170929','1145888'
+
+/* 9. Lấy thông tin top 10 khách hàng có biến động số dư tiền gửi tiết kiệm lớn nhất */
+
+CREATE OR ALTER PROCEDURE sp_TopKHBienDongSoDu @DATE1 VARCHAR(8), @DATE2 VARCHAR(8), @TOP FLOAT
+AS
+
+BEGIN
+
+WITH TBL_1 AS
+			(SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170926]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170927]
+			UNION ALL 
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170928]
+			UNION ALL
+			SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170929]) 
+		,TBL_2 AS
+			(SELECT	A.*
+					,CASE WHEN A.LOAI_TIEN = N'VND' THEN 1 ELSE B.TY_GIA END TY_GIA
+					,CASE WHEN A.LOAI_TIEN = N'VND' THEN A.SO_TIEN_NGUYEN_TE ELSE A.SO_TIEN_NGUYEN_TE * B.TY_GIA END SO_TIEN_QUY_DOI
+			FROM TBL_1 A
+			LEFT JOIN [BTVN].[DBO].[TY_GIA] B ON CONVERT(VARCHAR(8),A.NGAY_DU_LIEU,112) = B.NGAY_DU_LIEU AND A.LOAI_TIEN = B.LOAI_TIEN)
+		,TBL_3 AS
+
+		(SELECT	ISNULL(A.MA_KH,B.MA_KH) MA_KH
+				,ISNULL(A.SO_TIEN_QUY_DOI,0) - ISNULL(B.SO_TIEN_QUY_DOI,0) AS CHENH_LECH
+				,ROW_NUMBER () OVER (ORDER BY ISNULL(A.SO_TIEN_QUY_DOI,0) - ISNULL(B.SO_TIEN_QUY_DOI,0) DESC) RN_HIGHEST
+				,ROW_NUMBER () OVER (ORDER BY ISNULL(A.SO_TIEN_QUY_DOI,0) - ISNULL(B.SO_TIEN_QUY_DOI,0) ASC) RN_LOWEST
+
+		FROM
+		(SELECT MA_KH, SUM(SO_TIEN_QUY_DOI) SO_TIEN_QUY_DOI
+		FROM TBL_2
+		WHERE NGAY_DU_LIEU = @DATE1
+		GROUP BY MA_KH) A
+
+		FULL JOIN
+
+		(SELECT MA_KH, SUM(SO_TIEN_QUY_DOI) SO_TIEN_QUY_DOI
+		FROM TBL_2
+		WHERE NGAY_DU_LIEU = @DATE2
+		GROUP BY MA_KH) B ON A.MA_KH = B.MA_KH)
+
+SELECT	A.MA_KH
+		,B.TEN_KH
+		,A.CHENH_LECH
+		,CASE 
+			WHEN A.RN_HIGHEST <= @TOP THEN N'TOP ' + CAST(@TOP AS VARCHAR) + N' BIẾN ĐỘNG TĂNG'
+			ELSE N'TOP ' + CAST(@TOP AS VARCHAR) + N' BIẾN ĐỘNG GIẢM' END REASON
+					
+FROM TBL_3 A
+LEFT JOIN [BTVN].[DBO].KhachHang B ON A.[MA_KH] = B.[MA_KH]
+WHERE A.RN_HIGHEST <= @TOP OR A.RN_LOWEST <= @TOP
+
+END
+
+
+----EXEC sp_TopKHBienDongSoDu '20170927', '20170926', '10'
+
+/* 10.Đánh dấu tình trạng số dư tài khoản khách hàng qua 2 ngày dựa vào số dư nguyên tệ của khách hàng bao gồm: 
+ (1) Phát sinh tăng: Nếu số dư ngày t > số dư ngày t-1
+ (2) Phát sinh giảm: Nếu số dư ngày t < số dư ngày t-1
+ (3) Phát sinh mới: Nếu số dư ngày t-1 =0 , số dư ngày t > 0
+ (4) Tất toán: Nếu số dư ngày t-1 > 0, số dư ngày t = 0 .
+
+ ?? Đếm số lượng khách hàng và biến động số dư theo 4 loại tình trạng trên
+ 
+ */
+
+CREATE OR ALTER PROCEDURE sp_TrangThaiKhachHang @DATE VARCHAR(8)
+
+AS
+
+BEGIN
+
+DECLARE @L_DATE	VARCHAR(8) = (SELECT CONVERT(VARCHAR(8),DATEADD(DD,-1,@DATE),112))
+
+	EXEC('
+	;WITH TBL_1 AS 
+
+
+	(SELECT	ISNULL(A.MA_KH, B.MA_KH) MA_KH
+			,ISNULL(A.SO_TIEN_NGUYEN_TE,0) - ISNULL(B.SO_TIEN_NGUYEN_TE,0) AS CHENH_LECH
+			,CASE 
+				WHEN A.SO_TIEN_NGUYEN_TE - B.SO_TIEN_NGUYEN_TE > 0 THEN N''Phát sinh tăng''
+				WHEN A.SO_TIEN_NGUYEN_TE - B.SO_TIEN_NGUYEN_TE < 0 THEN N''Phát sinh giảm'' 
+				WHEN B.MA_KH IS NULL THEN N''Phát sinh mới''
+				WHEN A.MA_KH IS NULL THEN N''Tất toán'' END AS REASON
+			
+	FROM
+	
+		(SELECT MA_KH, SUM(SO_TIEN_NGUYEN_TE) SO_TIEN_NGUYEN_TE
+		FROM [BTVN].[dbo].[SaoKeTGTK_'+@DATE+']
+		GROUP BY MA_KH) A
+
+		FULL JOIN 
+
+		(SELECT  MA_KH, SUM(SO_TIEN_NGUYEN_TE) SO_TIEN_NGUYEN_TE  
+		FROM [BTVN].[dbo].[SaoKeTGTK_'+@L_DATE+']
+		GROUP BY MA_KH) B  ON A.MA_KH = B.MA_KH )
+
+	SELECT	REASON
+			,COUNT(MA_KH) NO_CIF
+			,SUM(CHENH_LECH) TOTAL_DIFF
+	FROM TBL_1
+	GROUP BY REASON
+
+
+	')
+
+END
+
+/* 11. Tạo procedure để đánh giá sự chuyển dịch kỳ hạn của tiền gửi tiết kiệm qua hai khoảng thời gian */
+
+CREATE PROCEDURE sp_data_ChuyenDichKyHan @DATE1 VARCHAR(8), @DATE2 VARCHAR(8)
+AS
+
+BEGIN
+
+	WITH TBL_1 AS
+				(SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170926]
+				UNION ALL
+				SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170927]
+				UNION ALL 
+				SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170928]
+				UNION ALL
+				SELECT * FROM [BTVN].[dbo].[SaoKeTGTK_20170929]) 
+			,TBL_2 AS
+				(SELECT	A.*
+						,CASE WHEN A.LOAI_TIEN = N'VND' THEN 1 ELSE B.TY_GIA END TY_GIA
+						,CASE WHEN A.LOAI_TIEN = N'VND' THEN A.SO_TIEN_NGUYEN_TE ELSE A.SO_TIEN_NGUYEN_TE * B.TY_GIA END SO_TIEN_QUY_DOI
+				FROM TBL_1 A
+				LEFT JOIN [BTVN].[DBO].[TY_GIA] B ON CONVERT(VARCHAR(8),A.NGAY_DU_LIEU,112) = B.NGAY_DU_LIEU AND A.LOAI_TIEN = B.LOAI_TIEN)
+
+	SELECT	ISNULL(A.KY_HAN, B.KY_HAN) KY_HAN
+			,ISNULL(A.SO_TIEN_QUY_DOI,0) - ISNULL(B.SO_TIEN_QUY_DOI,0) AS SO_DU_CHECNH_LECH
+			,100* (ISNULL(A.SO_TIEN_QUY_DOI,0) - ISNULL(B.SO_TIEN_QUY_DOI,0)) / ISNULL(A.SO_TIEN_QUY_DOI,0) AS [%_CHENH_LECH]
+	FROM		
+
+	(SELECT KY_HAN, SUM(SO_TIEN_QUY_DOI) SO_TIEN_QUY_DOI
+	FROM TBL_2
+	WHERE NGAY_DU_LIEU = @DATE1
+	GROUP BY KY_HAN) A
+
+	FULL JOIN 
+
+	(SELECT KY_HAN,SUM(SO_TIEN_QUY_DOI) SO_TIEN_QUY_DOI
+	FROM TBL_2
+	WHERE NGAY_DU_LIEU = @DATE2
+	GROUP BY KY_HAN) B ON A.KY_HAN = B.KY_HAN
+
+END
+
+
+/* 12. Viết procedure để tổng hợp số dư tiền gửi tiết kiệm, số dư sao kê tín dụng và số dư sao kê bảo lãnh của từng khách hàng theo từng ngày dữ liệu */
+
+
+
